@@ -282,9 +282,34 @@ int main(int argc, char* argv[]) {
     // 2. Scan Directory
     std::vector<fs::path> foundFiles;
     std::cout << "Scanning directory: " << inputPathStr << " ..." << std::endl;
-    for (const auto& entry : fs::directory_iterator(inputDir)) {
-        if (entry.is_regular_file() && isImageFile(entry.path())) {
-            foundFiles.push_back(entry.path());
+    try {
+        for (const auto& entry : fs::directory_iterator(inputDir)) {
+            if (entry.is_regular_file() && isImageFile(entry.path())) {
+                foundFiles.push_back(entry.path());
+            }
+        }
+    } catch (const std::exception& e) {
+        std::cerr << "Error reading directory: " << e.what() << std::endl;
+    }
+
+    if (foundFiles.empty()) {
+        std::cout << "No images found in directory. Look for image files recursively? (y/n): ";
+        std::string response;
+        if (std::cin >> response) {
+            std::string lowerResponse = response;
+            std::transform(lowerResponse.begin(), lowerResponse.end(), lowerResponse.begin(), ::tolower);
+            if (lowerResponse == "y" || lowerResponse == "yes") {
+                std::cout << "Scanning directory recursively: " << inputPathStr << " ..." << std::endl;
+                try {
+                    for (const auto& entry : fs::recursive_directory_iterator(inputDir, fs::directory_options::skip_permission_denied)) {
+                        if (entry.is_regular_file() && isImageFile(entry.path())) {
+                            foundFiles.push_back(entry.path());
+                        }
+                    }
+                } catch (const std::exception& e) {
+                    std::cerr << "Error during recursive scan: " << e.what() << std::endl;
+                }
+            }
         }
     }
     
