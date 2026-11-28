@@ -30,6 +30,7 @@
 
 #include "exif_orientation.hpp"
 #include "image_cache.hpp"
+#include "view_transform.hpp"
 
 namespace fs = std::filesystem;
 
@@ -43,6 +44,8 @@ SDL_Texture* g_displayTexture = nullptr;
 int g_texWidth = 0;
 int g_texHeight = 0;
 bool g_textureValid = false;
+ViewTransform g_view;
+bool g_isPanning = false;
 fs::path g_chosenDir; // Path to the "chosen" subdirectory
 
 // ---------------------------------------------------------
@@ -171,6 +174,10 @@ void updateWindowTitle(SDL_Window* window, const ImageCacheManager& cache) {
         title << " [GOOD]";
     } else if (current.status == ImageStatus::Bad) {
         title << " [BAD]";
+    }
+
+    if (g_view.isZoomed()) {
+        title << " [" << std::lround(g_view.zoom * 100.0f) << "%]";
     }
 
     title << " | Cached: " << stats.loadedCount << "/" << stats.totalCount
@@ -468,6 +475,8 @@ int main(int argc, char* argv[]) {
                         g_currentIndex = (g_currentIndex + 1) % g_images.size();
                         cache.setCurrentIndex(g_currentIndex);
                         g_textureValid = false;
+                        g_view.reset();
+                        g_isPanning = false;
                         uploadCurrentTexture(renderer, cache);
                         statusOrSelectionChanged = true;
                         break;
@@ -476,6 +485,8 @@ int main(int argc, char* argv[]) {
                         g_currentIndex = (g_currentIndex == 0) ? g_images.size() - 1 : g_currentIndex - 1;
                         cache.setCurrentIndex(g_currentIndex);
                         g_textureValid = false;
+                        g_view.reset();
+                        g_isPanning = false;
                         uploadCurrentTexture(renderer, cache);
                         statusOrSelectionChanged = true;
                         break;
@@ -496,6 +507,8 @@ int main(int argc, char* argv[]) {
 
                     // Rotation Controls
                     case SDLK_PAGEDOWN: // Clockwise rotation (90 deg)
+                        g_view.reset();
+                        g_isPanning = false;
                         if (cache.rotateImage(g_currentIndex, +1)) {
                             uploadCurrentTexture(renderer, cache);
                             std::cout << "Rotated Clockwise: " << g_texWidth << "x" << g_texHeight << std::endl;
@@ -503,6 +516,8 @@ int main(int argc, char* argv[]) {
                         statusOrSelectionChanged = true;
                         break;
                     case SDLK_PAGEUP: // Counter-Clockwise rotation (90 deg)
+                        g_view.reset();
+                        g_isPanning = false;
                         if (cache.rotateImage(g_currentIndex, -1)) {
                             uploadCurrentTexture(renderer, cache);
                             std::cout << "Rotated Counter-Clockwise: " << g_texWidth << "x" << g_texHeight << std::endl;
@@ -510,9 +525,73 @@ int main(int argc, char* argv[]) {
                         statusOrSelectionChanged = true;
                         break;
 
+                    // Reset Zoom
+                    case SDLK_0:
+                    case SDLK_KP_0:
+                        if (g_view.isZoomed()) {
+                            g_view.reset();
+                            g_isPanning = false;
+                            statusOrSelectionChanged = true;
+                        }
+                        break;
+
                     case SDLK_ESCAPE:
                         quit = true;
                         break;
+                }
+            } else if (e.type == SDL_MOUSEWHEEL) {
+                if (g_textureValid && g_texWidth > 0 && g_texHeight > 0) {
+#if SDL_VERSION_ATLEAST(2, 0, 18)
+                    float wheelY = e.wheel.preciseY;
+#else
+                    float wheelY = static_cast<float>(e.wheel.y);
+#endif
+                    if (e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED) {
+                        wheelY = -wheelY;
+                    }
+
+                    int winW = 1, winH = 1, outW = 1, outH = 1;
+                    SDL_GetWindowSize(window, &winW, &winH);
+                    SDL_GetRendererOutputSize(renderer, &outW, &outH);
+                    int mx = 0, my = 0;
+                    SDL_GetMouseState(&mx, &my);
+
+                    float scaleX = (winW > 0) ? (static_cast<float>(outW) / static_cast<float>(winW)) : 1.0f;
+                    float scaleY = (winH > 0) ? (static_cast<float>(outH) / static_cast<float>(winH)) : 1.0f;
+
+                    if (g_view.zoomAt(wheelY, mx * scaleX, my * scaleY, g_texWidth, g_texHeight, outW, outH)) {
+                        if (!g_view.isZoomed()) {
+                            g_isPanning = false;
+                        }
+                        statusOrSelectionChanged = true;
+                    }
+                }
+            } else if (e.type == SDL_MOUSEBUTTONDOWN) {
+                if (e.button.button == SDL_BUTTON_LEFT) {
+                    if (e.button.clicks >= 2 && g_view.isZoomed()) {
+                        g_view.reset();
+                        g_isPanning = false;
+                        statusOrSelectionChanged = true;
+                    } else if (g_view.isZoomed()) {
+                        g_isPanning = true;
+                    }
+                } else if (e.button.button == SDL_BUTTON_MIDDLE && g_view.isZoomed()) {
+                    g_view.reset();
+                    g_isPanning = false;
+                    statusOrSelectionChanged = true;
+                }
+            } else if (e.type == SDL_MOUSEBUTTONUP) {
+                if (e.button.button == SDL_BUTTON_LEFT) {
+                    g_isPanning = false;
+                }
+            } else if (e.type == SDL_MOUSEMOTION) {
+                if (g_isPanning && g_view.isZoomed() && g_textureValid && g_texWidth > 0 && g_texHeight > 0) {
+                    int winW = 1, winH = 1, outW = 1, outH = 1;
+                    SDL_GetWindowSize(window, &winW, &winH);
+                    SDL_GetRendererOutputSize(renderer, &outW, &outH);
+                    float scaleX = (winW > 0) ? (static_cast<float>(outW) / static_cast<float>(winW)) : 1.0f;
+                    float scaleY = (winH > 0) ? (static_cast<float>(outH) / static_cast<float>(winH)) : 1.0f;
+                    g_view.panBy(e.motion.xrel * scaleX, e.motion.yrel * scaleY, g_texWidth, g_texHeight, outW, outH);
                 }
             }
         }
@@ -551,24 +630,16 @@ int main(int argc, char* argv[]) {
         SDL_Rect borderRect{0, 0, winW, winH};
 
         if (g_textureValid && g_displayTexture && g_texWidth > 0 && g_texHeight > 0) {
-            float imgAspect = static_cast<float>(g_texWidth) / static_cast<float>(g_texHeight);
-            float winAspect = static_cast<float>(winW) / static_cast<float>(winH);
+            RectF dst = g_view.computeDisplayRect(g_texWidth, g_texHeight, winW, winH);
+            SDL_FRect dstF{dst.x, dst.y, dst.w, dst.h};
+            SDL_RenderCopyF(renderer, g_displayTexture, nullptr, &dstF);
 
-            SDL_Rect dstRect;
-            if (winAspect > imgAspect) {
-                dstRect.h = winH;
-                dstRect.w = static_cast<int>(winH * imgAspect);
-                dstRect.y = 0;
-                dstRect.x = (winW - dstRect.w) / 2;
-            } else {
-                dstRect.w = winW;
-                dstRect.h = static_cast<int>(winW / imgAspect);
-                dstRect.x = 0;
-                dstRect.y = (winH - dstRect.h) / 2;
-            }
-
-            SDL_RenderCopy(renderer, g_displayTexture, nullptr, &dstRect);
-            borderRect = dstRect;
+            // Clip status border to visible window bounds when zoomed in
+            int left = std::max(0, static_cast<int>(std::lround(dst.x)));
+            int top = std::max(0, static_cast<int>(std::lround(dst.y)));
+            int right = std::min(winW, static_cast<int>(std::lround(dst.x + dst.w)));
+            int bottom = std::min(winH, static_cast<int>(std::lround(dst.y + dst.h)));
+            borderRect = SDL_Rect{left, top, std::max(0, right - left), std::max(0, bottom - top)};
         } else {
             renderLoadingIndicator(renderer, cache.getImageState(g_currentIndex), SDL_GetTicks());
         }

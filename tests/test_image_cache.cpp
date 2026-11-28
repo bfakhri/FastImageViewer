@@ -1,5 +1,6 @@
 #include "../exif_orientation.hpp"
 #include "../image_cache.hpp"
+#include "../view_transform.hpp"
 
 #include <atomic>
 #include <cassert>
@@ -546,6 +547,48 @@ void testExifOrientationParsingAndTransforms() {
     }
 }
 
+void testViewTransformZoomAndPan() {
+    std::cout << "[TEST] Mouse-wheel cursor-anchored zoom, pan clamping, and reset..." << std::endl;
+
+    ViewTransform vt;
+    const int texW = 2000, texH = 1000;
+    const int viewW = 1000, viewH = 1000;
+
+    // Fit rect for 2:1 image in 1000x1000 viewport -> 1000x500 centered at y=250
+    RectF r0 = vt.computeDisplayRect(texW, texH, viewW, viewH);
+    assert(std::fabs(r0.x - 0.0f) < 1e-3f);
+    assert(std::fabs(r0.y - 250.0f) < 1e-3f);
+    assert(std::fabs(r0.w - 1000.0f) < 1e-3f);
+    assert(std::fabs(r0.h - 500.0f) < 1e-3f);
+
+    // Zooming out at min zoom (1.0) is a no-op
+    assert(!vt.zoomAt(-1.0f, 500.0f, 500.0f, texW, texH, viewW, viewH));
+    assert(!vt.isZoomed());
+
+    // Zoom in anchored at (750, 400): normalized coords (u=0.75, v=0.3) should stay under (750, 400)
+    assert(vt.zoomAt(4.0f, 750.0f, 400.0f, texW, texH, viewW, viewH));
+    assert(vt.isZoomed());
+    RectF r1 = vt.computeDisplayRect(texW, texH, viewW, viewH);
+    float uAfter = (750.0f - r1.x) / r1.w;
+    assert(std::fabs(uAfter - 0.75f) < 1e-3f);
+
+    // Pan clamping: huge pan cannot move image off-screen
+    vt.panBy(100000.0f, 100000.0f, texW, texH, viewW, viewH);
+    RectF rClamped = vt.computeDisplayRect(texW, texH, viewW, viewH);
+    assert(rClamped.x <= 1e-3f);
+
+    // Max zoom clamp
+    for (int i = 0; i < 40; ++i) {
+        vt.zoomAt(2.0f, 500.0f, 500.0f, texW, texH, viewW, viewH);
+    }
+    assert(std::fabs(vt.zoom - ViewTransform::kMaxZoom) < 1e-4f);
+
+    // Reset snaps cleanly back to 1.0 centered
+    vt.reset();
+    assert(!vt.isZoomed());
+    assert(vt.panX == 0.0f && vt.panY == 0.0f);
+}
+
 } // namespace
 
 int main() {
@@ -558,8 +601,9 @@ int main() {
     testDynamicSystemMemoryPressure();
     testFailedDecodeHandling();
     testExifOrientationParsingAndTransforms();
+    testViewTransformZoomAndPan();
 
-    std::cout << "All ImageCacheManager & EXIF tests passed!" << std::endl;
+    std::cout << "All ImageCacheManager, EXIF & ViewTransform tests passed!" << std::endl;
     return 0;
 }
 
