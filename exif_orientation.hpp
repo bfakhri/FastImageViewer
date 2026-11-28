@@ -261,3 +261,4 @@ inline bool applyExifOrientationInPlace(
     height = newHeight;
     return true;
 }
+
