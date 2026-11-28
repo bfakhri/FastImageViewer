@@ -128,3 +128,4 @@ struct ViewTransform {
         clampPan(texW, texH, viewW, viewH);
     }
 };
+
