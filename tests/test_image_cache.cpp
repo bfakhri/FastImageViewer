@@ -349,3 +349,4 @@ int main() {
     std::cout << "All ImageCacheManager tests passed!" << std::endl;
     return 0;
 }
+
