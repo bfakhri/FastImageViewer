@@ -180,8 +180,8 @@ inline unsigned char* rotateImageClockwise(const unsigned char* inData, int widt
     for (int y = 0; y < height; ++y) {
         for (int x = 0; x < width; ++x) {
             size_t inIdx = (static_cast<size_t>(y) * width + x) * bytesPerPixel;
-            int newX = y;
-            int newY = (width - 1) - x;
+            int newX = (height - 1) - y;
+            int newY = x;
             size_t outIdx = (static_cast<size_t>(newY) * newWidth + newX) * bytesPerPixel;
 
             outData[outIdx + 0] = inData[inIdx + 0];
@@ -207,8 +207,8 @@ inline unsigned char* rotateImageCounterClockwise(const unsigned char* inData, i
     for (int y = 0; y < height; ++y) {
         for (int x = 0; x < width; ++x) {
             size_t inIdx = (static_cast<size_t>(y) * width + x) * bytesPerPixel;
-            int newX = (height - 1) - y;
-            int newY = x;
+            int newX = y;
+            int newY = (width - 1) - x;
             size_t outIdx = (static_cast<size_t>(newY) * newWidth + newX) * bytesPerPixel;
 
             outData[outIdx + 0] = inData[inIdx + 0];

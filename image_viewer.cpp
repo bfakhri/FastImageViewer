@@ -28,6 +28,7 @@
 #define STB_IMAGE_IMPLEMENTATION
 #include "stb_image.h"
 
+#include "exif_orientation.hpp"
 #include "image_cache.hpp"
 
 namespace fs = std::filesystem;
@@ -380,6 +381,14 @@ int main(int argc, char* argv[]) {
         img.data = stbi_load(path.c_str(), &img.width, &img.height, &img.channels, 4);
         if (!img.data) {
             std::cerr << "Failed to load: " << path << std::endl;
+            return img;
+        }
+        int orientation = readExifOrientation(path);
+        if (orientation > 1 && orientation <= 8) {
+            applyExifOrientationInPlace(
+                img.data, img.width, img.height, orientation,
+                [](void* ptr) { stbi_image_free(ptr); }
+            );
         }
         return img;
     };
